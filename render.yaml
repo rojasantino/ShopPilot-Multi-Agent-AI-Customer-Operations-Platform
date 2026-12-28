@@ -13,9 +13,8 @@ services:
     name: shoppilot-api
     runtime: docker
     plan: free
-    rootDir: backend
-    dockerfilePath: ./Dockerfile
-    dockerContext: .
+    dockerfilePath: ./backend/Dockerfile
+    dockerContext: ./backend
     healthCheckPath: /health
     autoDeploy: true
     envVars:
@@ -41,9 +40,8 @@ services:
     name: shoppilot-ui
     runtime: docker
     plan: free
-    rootDir: frontend
-    dockerfilePath: ./Dockerfile
-    dockerContext: .
+    dockerfilePath: ./frontend/Dockerfile
+    dockerContext: ./frontend
     healthCheckPath: /_stcore/health
     autoDeploy: true
     envVars:
