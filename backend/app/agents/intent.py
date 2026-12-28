@@ -60,6 +60,8 @@ _KEYWORDS: dict[Intent, tuple[str, ...]] = {
         "free shipping",
     ),
 }
+# With an explicit order ID, these verbs mean "look the order up" even without the word "order".
+_LOOKUP_VERBS = ("check", "look up", "lookup", "look into", "find", "pull up")
 _ACTION_PHRASES = (
     "start the return",
     "start a return",
@@ -86,6 +88,9 @@ _REASONS = (
 def classify_with_rules(message: str) -> IntentResult:
     text = message.lower()
     found = {i for i, words in _KEYWORDS.items() if any(w in text for w in words)}
+    match = ORDER_ID_RE.search(message)
+    if match and any(v in text for v in _LOOKUP_VERBS):
+        found.add(Intent.ORDER_STATUS)
     # A return question is also an "order" question only if an order is actually discussed.
     if Intent.RETURN_REQUEST in found and Intent.POLICY_QUESTION in found and "policy" not in text:
         found.discard(Intent.POLICY_QUESTION)
@@ -96,7 +101,6 @@ def classify_with_rules(message: str) -> IntentResult:
     if Intent.RETURN_REQUEST in found:
         reason = next((r for r, words in _REASONS if any(w in text for w in words)), "other")
 
-    match = ORDER_ID_RE.search(message)
     return IntentResult(
         intents=[i for i in CANONICAL_ORDER if i in found],
         order_id=match.group(0).upper() if match else None,

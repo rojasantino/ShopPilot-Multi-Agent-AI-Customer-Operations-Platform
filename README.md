@@ -1,4 +1,3 @@
-
 # ShopPilot — Multi-Agent AI Customer Operations Platform
 
 Python · FastAPI · Pydantic · LangGraph · PostgreSQL + pgvector · Redis · Streamlit · Docker
@@ -27,6 +26,8 @@ First start creates the tables, the HNSW vector index, seeds demo data and inges
 2. Send: *"Yes, please start the return for the earbuds, they are damaged"* → a **pending** refund request is created.
 3. Open **Approvals** → approve/reject as staff.
 4. Open **Vector Explorer** → see the vector table and run a semantic search.
+5. Open **Evaluation** → upload labelled messages (or use the built-in / harder sample set) and see
+   **TP · FP · TN · FN** cards, precision / recall / F1, a confusion matrix per intent and every miss.
 
 ## Run without Docker
 ```bash
@@ -40,6 +41,7 @@ cd frontend && API_URL=http://localhost:8000 streamlit run app.py   # UI :8501
 ```
 shoppilot/
 ├── docker-compose.yml        db (pgvector) · redis · api · ui
+├── render.yaml               Render Blueprint (Postgres + API + UI)
 ├── Makefile                  make up | test | test-int | lint | eval | psql
 ├── .env.example
 ├── .github/workflows/ci.yml  lint + tests (real pgvector) + docker build
@@ -51,13 +53,13 @@ shoppilot/
 │   │   ├── api/              deps.py (DI) · routes/{chat,admin,health}.py
 │   │   ├── schemas/          Pydantic request/response models
 │   │   ├── agents/           state · intent · nodes (agents) · composer · reviewer · graph (LangGraph)
-│   │   ├── services/         llm · embeddings · chunker · rag · cache (Redis) · return_policy (business rules)
+│   │   ├── services/         llm · embeddings · chunker · rag · cache (Redis) · return_policy · routing_eval
 │   │   ├── repositories/     orders · products · approvals · audit · knowledge (pgvector)
 │   │   └── db/               models · session · bootstrap (schema, seed, ingest)
 │   ├── data/policies/        fictional policy documents (RAG source)
 │   ├── evals/                routing_cases.jsonl · run_routing_eval.py
 │   └── tests/                unit + integration/test_pgvector.py
-├── frontend/                 Streamlit: app.py (chat) · pages/{Approvals,Vector_Explorer}
+├── frontend/                 Streamlit: app.py (chat) · pages/{Approvals,Vector_Explorer,Evaluation} · samples/
 └── docs/                     ARCHITECTURE · VECTORDB · PRODUCTION · MICROSERVICES · RESOURCES
 ```
 
@@ -70,6 +72,8 @@ shoppilot/
 | POST | `/v1/approvals/{id}/decision` | Human approve / reject |
 | GET | `/v1/admin/knowledge` | Rows of the vector table |
 | POST | `/v1/admin/knowledge/search` | Semantic search with similarity scores |
+| POST | `/v1/eval/routing` | Score routing on uploaded cases (empty body = built-in set): TP/FP/TN/FN + metrics |
+| GET | `/v1/eval/routing/cases` | The built-in labelled set |
 
 All `/v1` routes need header `X-API-Key`. Example:
 ```bash
@@ -92,19 +96,46 @@ Local LLM: `ollama pull llama3.1` then `LLM_PROVIDER=ollama LLM_MODEL=llama3.1`.
 
 ## Testing & evaluation
 ```bash
-make test        # 27 fast unit tests (SQLite + fake RAG, no Docker)
+make test        # fast unit tests (SQLite + fake RAG, no Docker)
 make test-int    # 5 tests against real pgvector (retrieval accuracy, index, dimension)
-make eval        # routing precision/recall/F1 on evals/routing_cases.jsonl
+make eval        # routing TP/FP/TN/FN, precision/recall/F1 on evals/routing_cases.jsonl
+cd backend && python -m evals.run_routing_eval path/to/cases.jsonl   # any labelled file
 ```
-Measured while building: 32/32 tests passing (27 unit + 5 pgvector). Routing eval on the 26 hand-written cases:
-**96.2 % exact match, macro-F1 0.98**; the one miss is a message that names an order ID without the word "order"
-(a known limitation of the rules). This is a small self-written set, so treat it as a regression guard, not a benchmark.
+Routing is scored **one-vs-rest per intent**: every message gets exactly one of TP / FP / TN / FN for each of the
+4 intents, so the four counts always add up to `cases × 4`. The CLI, `POST /v1/eval/routing` and the Streamlit
+**Evaluation** page share one implementation (`app/services/routing_eval.py`), so they always agree.
+
+Current results: 32 unit tests pass. The built-in 26 cases score **100 % exact match** (the former miss, an order ID
+without the word "order", is fixed). The harder `frontend/samples/routing_cases_sample.jsonl` scores **56 %**
+and shows the real limits of the keyword rules (synonyms like "parcel", "exchange", "cash on delivery"). Both sets are
+small and self-written: treat them as regression guards, not benchmarks.
+
+### Evaluation page
+* **Data:** built-in set, the harder sample, or **upload** `.jsonl` / `.json` / `.csv` (`message`, `intents`;
+  in CSV separate several intents with `;`). Download the sample file from the sidebar to see the format.
+* **Cards:** TP, FP, TN, FN, plus exact match, label accuracy, micro precision / recall / F1. They follow the intent filter.
+* **Charts:** outcome bars per intent, a 2×2 confusion matrix per intent, precision / recall / F1, expected-vs-predicted heatmap.
+* **Expand / full screen:** every chart has an **⤢ Expand** button (large dialog) and Streamlit's own full-screen icon
+  (hover the chart, top-right). **Wide view** in the sidebar puts one chart per row.
+* **Tables:** per-intent metrics, case results (misses only by default), CSV / JSON download.
 
 ## Status & honesty notes
 * Tested directly in a sandbox with real PostgreSQL 16 + pgvector 0.6, FastAPI, LangGraph and Streamlit.
 * **Not exercised there:** the Docker images / `docker compose` (no Docker in the sandbox), Redis server (the code falls back to
   in-memory if Redis is unreachable), and live OpenAI/Ollama calls (the rule-based path is what was tested).
 * MVP security: shared API key and client-supplied `customer_id`. See **docs/PRODUCTION.md** before exposing this anywhere.
+
+## Deploy to Render
+`render.yaml` is a Render Blueprint: a free Postgres (pgvector), the API and the Streamlit UI, all built from the
+Dockerfiles.
+1. Render dashboard → **New → Blueprint** → connect this GitHub repo → **Apply**.
+2. Wait for `shoppilot-api` and `shoppilot-ui` to go live (the first API start creates tables, the vector index and demo data).
+3. Open the `shoppilot-ui` URL. If the API did not get `https://shoppilot-api.onrender.com`, set the UI's `API_URL`
+   env var to the API's real URL.
+
+Notes: `API_KEY` is generated and shared with the UI automatically. Free instances sleep after ~15 min idle, so the
+first request can take ~1 minute; free Postgres expires after 30 days. Redis is optional (in-memory fallback).
+Every push to `main` redeploys.
 
 ## More
 * Architecture & workflows → `docs/ARCHITECTURE.md`

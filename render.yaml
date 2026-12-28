@@ -1,0 +1,58 @@
+# Render Blueprint: Postgres (pgvector) + API + Streamlit UI.
+# Deploy: Render dashboard -> New -> Blueprint -> pick this repo -> Apply.
+# Later pushes to main redeploy both services automatically.
+databases:
+  - name: shoppilot-db
+    plan: free # free Postgres expires after 30 days; switch to basic-256mb to keep data
+    databaseName: shoppilot
+    user: app
+    ipAllowList: [] # reachable only from Render services, not the internet
+
+services:
+  - type: web
+    name: shoppilot-api
+    runtime: docker
+    plan: free
+    rootDir: backend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /health
+    autoDeploy: true
+    envVars:
+      - key: DATABASE_URL # postgresql://... is converted to the psycopg driver by Settings
+        fromDatabase:
+          name: shoppilot-db
+          property: connectionString
+      - key: API_KEY
+        generateValue: true
+      - key: APP_ENV
+        value: production
+      - key: AUTO_BOOTSTRAP # creates tables + pgvector index, seeds demo data, ingests policies
+        value: "true"
+      - key: LLM_PROVIDER # set to openai and add OPENAI_API_KEY in the dashboard for LLM replies
+        value: rules
+      - key: EMBEDDING_PROVIDER
+        value: hash
+      - key: WEB_CONCURRENCY # free instances have 512 MB RAM
+        value: "1"
+      # No REDIS_URL: the cache falls back to in-memory (add a Render Key Value instance to use Redis).
+
+  - type: web
+    name: shoppilot-ui
+    runtime: docker
+    plan: free
+    rootDir: frontend
+    dockerfilePath: ./Dockerfile
+    dockerContext: .
+    healthCheckPath: /_stcore/health
+    autoDeploy: true
+    envVars:
+      - key: API_KEY
+        fromService:
+          type: web
+          name: shoppilot-api
+          envVarKey: API_KEY
+      # Free services cannot receive private-network traffic, so the UI calls the API's public URL.
+      # If Render gives the API a different URL (name taken), update this value in the dashboard.
+      - key: API_URL
+        value: https://shoppilot-api.onrender.com

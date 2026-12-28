@@ -1,0 +1,16 @@
+{"message": "Where is my order ORD-1001?", "intents": ["order_status"]}
+{"message": "Has ORD-1003 shipped yet?", "intents": ["order_status"]}
+{"message": "My parcel still hasn't shown up", "intents": ["order_status"]}
+{"message": "The blender arrived cracked, I want my money back", "intents": ["return_request"]}
+{"message": "I received the wrong item in ORD-1002", "intents": ["order_status", "return_request"]}
+{"message": "Can I exchange these shoes for a bigger size?", "intents": ["return_request"]}
+{"message": "Do you have wireless earbuds in stock?", "intents": ["product_search"]}
+{"message": "How much is the smart watch?", "intents": ["product_search"]}
+{"message": "Any good laptops under 3000 AED?", "intents": ["product_search"]}
+{"message": "What is your warranty on headphones?", "intents": ["policy_question"]}
+{"message": "Is shipping free over 200 AED?", "intents": ["policy_question"]}
+{"message": "Can I pay with cash on delivery?", "intents": ["policy_question"]}
+{"message": "What is your return policy and where is my order?", "intents": ["order_status", "return_request", "policy_question"]}
+{"message": "Thanks, that's all!", "intents": []}
+{"message": "Hello", "intents": []}
+{"message": "Track my package and recommend a phone case", "intents": ["order_status", "product_search"]}

@@ -48,5 +48,11 @@ class ShopPilotClient:
     def knowledge_search(self, query: str, k: int = 3) -> list[dict]:
         return self._request("POST", "/v1/admin/knowledge/search", json={"query": query, "k": k})
 
+    def eval_routing(self, cases: list[dict] | None = None) -> dict:
+        return self._request("POST", "/v1/eval/routing", json={"cases": cases or []})
+
+    def eval_default_cases(self) -> list[dict]:
+        return self._request("GET", "/v1/eval/routing/cases")
+
     def ready(self) -> dict:
         return self._request("GET", "/ready")
