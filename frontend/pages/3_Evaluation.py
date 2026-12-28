@@ -312,7 +312,7 @@ for col, (name, value, hint) in zip(
     with col.container(border=True):
         st.metric(name, f"{value:.1%}", help=hint)
 st.caption(
-    f"{report['cases']} cases · source: **{report['source']}** · classifier: **{report['classifier']}** "
+    f"{report['cases']} cases · source: **{source.lower()}** · classifier: **{report['classifier']}** "
     f"· macro-F1 (all intents) **{report['macro_f1']:.2f}**"
 )
 

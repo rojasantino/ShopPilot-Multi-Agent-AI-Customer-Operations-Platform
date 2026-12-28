@@ -5,8 +5,18 @@ from typing import Any
 
 import httpx
 
-API_URL = os.getenv("API_URL", "http://localhost:8000")
+def normalize_url(url: str) -> str:
+    """Accept 'my-api.onrender.com' or 'https://my-api.onrender.com/' alike."""
+    url = url.strip().rstrip("/")
+    if url and "://" not in url:
+        url = ("http://" if url.startswith(("localhost", "127.", "api:")) else "https://") + url
+    return url
+
+
+API_URL = normalize_url(os.getenv("API_URL", "http://localhost:8000"))
 API_KEY = os.getenv("API_KEY", "change-me-dev-key")
+# Generous read timeout: a sleeping free Render instance takes ~1 minute to wake up.
+TIMEOUT = httpx.Timeout(90.0, connect=15.0)
 
 
 class ApiError(RuntimeError):
@@ -15,16 +25,32 @@ class ApiError(RuntimeError):
 
 class ShopPilotClient:
     def __init__(self, base_url: str = API_URL, api_key: str = API_KEY) -> None:
-        self._http = httpx.Client(base_url=base_url, headers={"X-API-Key": api_key}, timeout=60)
+        self.base_url = normalize_url(base_url)
+        self._http = httpx.Client(
+            base_url=self.base_url, headers={"X-API-Key": api_key}, timeout=TIMEOUT
+        )
 
     def _request(self, method: str, url: str, **kwargs: Any) -> Any:
-        try:
-            response = self._http.request(method, url, **kwargs)
-        except httpx.HTTPError as exc:
-            raise ApiError(f"Cannot reach the API: {exc}") from exc
+        last: httpx.HTTPError | None = None
+        for _ in range(2):  # one retry: covers a restarting worker or a dropped keep-alive
+            try:
+                response = self._http.request(method, url, **kwargs)
+                break
+            except httpx.HTTPError as exc:
+                last = exc
+        else:
+            raise ApiError(
+                f"Cannot reach the API at {self.base_url} ({type(last).__name__}: {last}). "
+                "Check that the API service is running and that API_URL points to it."
+            ) from last
         if response.status_code >= 400:
-            detail = response.json().get("detail", response.text) if response.content else ""
-            raise ApiError(f"{response.status_code}: {detail}")
+            try:
+                detail = response.json().get("detail", response.text)
+            except ValueError:  # e.g. an HTML error page from a proxy
+                detail = response.text[:200]
+            if response.status_code == 401:
+                detail = f"{detail} - the UI's API_KEY does not match the API's API_KEY"
+            raise ApiError(f"API at {self.base_url} returned {response.status_code}: {detail}")
         return response.json()
 
     def chat(self, customer_id: str, message: str) -> dict:
